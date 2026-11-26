@@ -53,6 +53,9 @@ pub fn run(
 
     if execute {
         check_cpu_features()?;
+        if matches!(console, Console::SeriesS) {
+            victory_loader::resolution::check_series_s()?;
+        }
     }
     // A title that relaunched itself: the old process must be gone first.
     victory_hle::modules::lifecycle::wait_for_previous();

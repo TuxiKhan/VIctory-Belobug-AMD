@@ -35,6 +35,12 @@
 //!   in its padding (as pull request #53 did). That one is not safe: at 0.5
 //!   on Series S (run res-6) FidelityFX's jitter phase count came back 0 and
 //!   the title divided by it (+0x28f03e8) 49 s in.
+//! - **Output size on Series S.** FidelityFX as the title ships it takes
+//!   1920x1080 output only (the title says so at start when it is handed
+//!   another). `VICTORY_OUTPUT=1280x720` with `--console series-s` ended the
+//!   same way, at the same +0x28f03e8, 47 s after the story's files were
+//!   opened, on entering the world; without it the same run went past
+//!   there. [`series_s_refuses`] stops such a run before it starts.
 //! - **Upscaler.** `VICTORY_UPSCALER=<kind>` makes the picker return
 //!   `kind` (pull request #53): 6 the title's own, 7 FidelityFX.
 
@@ -97,6 +103,31 @@ pub fn asked_upscaler() -> Option<u32> {
         eprintln!("VIctory: VICTORY_UPSCALER={spec}: expected 6 (the title's own) or 7 (FidelityFX)");
     }
     kind
+}
+
+/// Why the output size asked for cannot be used on Series S, if it cannot:
+/// there the title picks FidelityFX, which takes 1920x1080 output only, and
+/// another size ends the run on entering the world (the module's notes).
+/// `VICTORY_UPSCALER=6` (the title's own upscaler) is left to the user.
+pub fn series_s_refuses(output: Option<(u32, u32)>, upscaler: Option<u32>) -> Option<String> {
+    let (w, h) = output?;
+    if (w, h) == (1920, 1080) || upscaler == Some(6) {
+        return None;
+    }
+    Some(format!(
+        "VICTORY_OUTPUT={w}x{h} does not work on Series S: its FidelityFX takes 1920x1080 output \
+         only, and the title divides by zero at +0x28f03e8 on entering the world. Leave \
+         VICTORY_OUTPUT unset or 1920x1080 (Series S renders at 1280x720 inside anyway), or use \
+         --console series-x"
+    ))
+}
+
+/// [`series_s_refuses`] for what the switches ask for.
+pub fn check_series_s() -> anyhow::Result<()> {
+    match series_s_refuses(asked_output(), asked_upscaler()) {
+        Some(why) => anyhow::bail!(why),
+        None => Ok(()),
+    }
 }
 
 /// A place to change: its offset in the image and the bytes there
@@ -341,6 +372,30 @@ mod tests {
         assert_eq!(parse_render_scale("1"), Some(1.0));
         assert_eq!(parse_render_scale("0.4"), None);
         assert_eq!(parse_render_scale("1.5"), None);
+    }
+
+    #[test]
+    fn series_s_takes_only_1920x1080_output() {
+        assert_eq!(series_s_refuses(None, None), None);
+        assert_eq!(series_s_refuses(Some((1920, 1080)), None), None);
+        assert_eq!(series_s_refuses(Some((1920, 1080)), Some(7)), None);
+        for size in MODES.into_iter().filter(|&s| s != (1920, 1080)) {
+            let why = series_s_refuses(Some(size), None).expect("refused");
+            assert!(
+                why.contains(&format!("VICTORY_OUTPUT={}x{}", size.0, size.1)),
+                "{why}"
+            );
+            assert!(why.contains("1920x1080"), "{why}");
+            assert!(
+                series_s_refuses(Some(size), Some(7)).is_some(),
+                "FidelityFX asked for: refused too"
+            );
+            assert_eq!(
+                series_s_refuses(Some(size), Some(6)),
+                None,
+                "the title's own upscaler: the user's call"
+            );
+        }
     }
 
     /// The calls and loads in the bytes compared are the ones the
